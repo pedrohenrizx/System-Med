@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendar - System-Med</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Simple Calendar implementation using CSS Grid -->
+</head>
+<body class="bg-gray-100">
+    <div id="navbar-container"></div>
+
+    <div class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+        <h1 class="text-3xl font-bold text-gray-900 mb-6">Medication Calendar</h1>
+
+        <div class="bg-white shadow overflow-hidden sm:rounded-md p-6">
+            <div class="flex justify-between items-center mb-4">
+                <button class="px-4 py-2 bg-gray-200 rounded">&lt; Prev</button>
+                <h2 class="text-xl font-bold" id="currentMonth">Current Month</h2>
+                <button class="px-4 py-2 bg-gray-200 rounded">Next &gt;</button>
+            </div>
+
+            <div class="grid grid-cols-7 gap-1 text-center font-bold mb-2">
+                <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+            </div>
+
+            <div id="calendarGrid" class="grid grid-cols-7 gap-1">
+                <!-- Calendar days will be injected here -->
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/app.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            const user = await requireAuth();
+            renderNavbar(user.name);
+            renderCalendar();
+            loadDosesForCalendar();
+        });
+
+        function renderCalendar() {
+            const today = new Date();
+            document.getElementById('currentMonth').textContent = today.toLocaleString('default', { month: 'long', year: 'numeric' });
+
+            const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+            const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+
+            const grid = document.getElementById('calendarGrid');
+            let html = '';
+
+            // Empty slots before 1st day
+            for(let i=0; i<firstDay.getDay(); i++) {
+                html += '<div class="h-24 bg-gray-50 border border-gray-100 p-1"></div>';
+            }
+
+            // Days
+            for(let i=1; i<=lastDay.getDate(); i++) {
+                const dateStr = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
+                const isToday = i === today.getDate() ? 'bg-blue-50 border-blue-200' : 'bg-white border-gray-200';
+                html += `
+                    <div class="h-24 border p-1 overflow-y-auto ${isToday}" id="day-${dateStr}">
+                        <div class="text-right text-sm text-gray-500">${i}</div>
+                        <div class="doses-container space-y-1 mt-1"></div>
+                    </div>
+                `;
+            }
+            grid.innerHTML = html;
+        }
+
+        async function loadDosesForCalendar() {
+            const res = await apiCall('/api/doses');
+            if(res.doses) {
+                res.doses.forEach(dose => {
+                    const date = dose.scheduled_time.split('T')[0];
+                    const dayEl = document.getElementById(`day-${date}`);
+                    if(dayEl) {
+                        const container = dayEl.querySelector('.doses-container');
+                        const statusClass = dose.status === 'taken' ? 'line-through text-gray-500' : 'text-gray-900';
+                        container.innerHTML += `
+                            <div class="text-xs p-1 rounded bg-opacity-20 ${statusClass}" style="background-color: ${dose.medication_color || '#3b82f6'}; border-left: 2px solid ${dose.medication_color || '#3b82f6'}">
+                                ${new Date(dose.scheduled_time).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} - ${dose.medication_name}
+                            </div>
+                        `;
+                    }
+                });
+            }
+        }
+    </script>
+</body>
+</html>
