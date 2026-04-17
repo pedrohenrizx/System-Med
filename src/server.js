@@ -107,6 +107,48 @@ const requireAuth = (req, res, next) => {
     next();
 };
 
+// Update current user
+app.put('/api/me', requireAuth, (req, res) => {
+    const { name, email } = req.body;
+    if (!name || !email) {
+        return res.status(400).json({ error: 'Name and email are required' });
+    }
+
+    db.run(
+        'UPDATE users SET name = ?, email = ? WHERE id = ?',
+        [name, email, req.session.userId],
+        function(err) {
+            if (err) {
+                if (err.message.includes('UNIQUE constraint failed')) {
+                    return res.status(409).json({ error: 'Email already exists.' });
+                }
+                return res.status(500).json({ error: 'Database error updating user' });
+            }
+            req.session.userName = name;
+            res.json({ message: 'Profile updated successfully' });
+        }
+    );
+});
+
+// Delete current user account
+app.delete('/api/me', requireAuth, (req, res) => {
+    // Delete doses, then medications, then user
+    db.run('DELETE FROM doses WHERE user_id = ?', [req.session.userId], (err) => {
+        if(err) return res.status(500).json({ error: 'Error deleting doses' });
+
+        db.run('DELETE FROM medications WHERE user_id = ?', [req.session.userId], (err) => {
+            if(err) return res.status(500).json({ error: 'Error deleting medications' });
+
+            db.run('DELETE FROM users WHERE id = ?', [req.session.userId], (err) => {
+                if(err) return res.status(500).json({ error: 'Error deleting user' });
+
+                req.session.destroy();
+                res.json({ message: 'Account deleted successfully' });
+            });
+        });
+    });
+});
+
 // --- Medication Routes ---
 
 // Get all medications for user
@@ -162,6 +204,55 @@ function generateDoses(medicationId, userId, frequency, startDate, endDate) {
         );
     });
 }
+
+// Delete a medication
+app.delete('/api/medications/:id', requireAuth, (req, res) => {
+    db.run(
+        'DELETE FROM doses WHERE medication_id = ? AND user_id = ?',
+        [req.params.id, req.session.userId],
+        function(err) {
+            if (err) {
+                return res.status(500).json({ error: 'Database error deleting doses' });
+            }
+            db.run(
+                'DELETE FROM medications WHERE id = ? AND user_id = ?',
+                [req.params.id, req.session.userId],
+                function(err) {
+                    if (err) {
+                        return res.status(500).json({ error: 'Database error deleting medication' });
+                    }
+                    if (this.changes === 0) {
+                        return res.status(404).json({ error: 'Medication not found or not authorized' });
+                    }
+                    res.json({ message: 'Medication deleted successfully' });
+                }
+            );
+        }
+    );
+});
+
+// Edit a medication
+app.put('/api/medications/:id', requireAuth, (req, res) => {
+    const { name, dosage, frequency, start_date, end_date, color, instructions } = req.body;
+
+    if (!name || !dosage || !frequency) {
+        return res.status(400).json({ error: 'Name, dosage, and frequency are required' });
+    }
+
+    db.run(
+        'UPDATE medications SET name = ?, dosage = ?, frequency = ?, start_date = ?, end_date = ?, color = ?, instructions = ? WHERE id = ? AND user_id = ?',
+        [name, dosage, frequency, start_date, end_date, color, instructions, req.params.id, req.session.userId],
+        function(err) {
+            if (err) {
+                return res.status(500).json({ error: 'Database error updating medication' });
+            }
+            if (this.changes === 0) {
+                return res.status(404).json({ error: 'Medication not found or not authorized' });
+            }
+            res.json({ message: 'Medication updated successfully' });
+        }
+    );
+});
 
 // Add a medication
 app.post('/api/medications', requireAuth, (req, res) => {
@@ -221,6 +312,40 @@ app.post('/api/doses', requireAuth, (req, res) => {
                 return res.status(500).json({ error: 'Database error' });
             }
             res.status(201).json({ message: 'Dose added successfully', doseId: this.lastID });
+        }
+    );
+});
+
+// Revert dose to pending
+app.put('/api/doses/:id/revert', requireAuth, (req, res) => {
+    db.run(
+        'UPDATE doses SET status = ?, taken_time = NULL WHERE id = ? AND user_id = ?',
+        ['pending', req.params.id, req.session.userId],
+        function(err) {
+            if (err) {
+                return res.status(500).json({ error: 'Database error' });
+            }
+            if (this.changes === 0) {
+                 return res.status(404).json({ error: 'Dose not found or not authorized' });
+            }
+            res.json({ message: 'Dose reverted to pending' });
+        }
+    );
+});
+
+// Bulk take all pending doses for today
+app.post('/api/doses/bulk-take', requireAuth, (req, res) => {
+    const today = new Date().toISOString().split('T')[0];
+    const takenTime = new Date().toISOString();
+
+    db.run(
+        'UPDATE doses SET status = ?, taken_time = ? WHERE user_id = ? AND status = ? AND date(scheduled_time) = ?',
+        ['taken', takenTime, req.session.userId, 'pending', today],
+        function(err) {
+            if (err) {
+                return res.status(500).json({ error: 'Database error' });
+            }
+            res.json({ message: `Successfully marked ${this.changes} doses as taken` });
         }
     );
 });

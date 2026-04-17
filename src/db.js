@@ -37,8 +37,8 @@ const db = new sqlite3.Database(dbPath, (err) => {
                 scheduled_time TEXT NOT NULL,
                 taken_time TEXT,
                 status TEXT DEFAULT 'pending',
-                FOREIGN KEY(medication_id) REFERENCES medications(id),
-                FOREIGN KEY(user_id) REFERENCES users(id)
+                FOREIGN KEY(medication_id) REFERENCES medications(id) ON DELETE CASCADE,
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
             )`);
 
             console.log('Tables created or already exist.');

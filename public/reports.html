@@ -27,7 +27,15 @@
             </div>
 
             <div class="bg-white shadow sm:rounded-md p-6">
-                <h2 class="text-xl font-bold mb-4">Medication History</h2>
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold">Medication History</h2>
+                    <select id="sortSelect" onchange="renderTable()" class="border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                        <option value="date_desc">Date (Newest First)</option>
+                        <option value="date_asc">Date (Oldest First)</option>
+                        <option value="med_asc">Medication (A-Z)</option>
+                        <option value="status">Status</option>
+                    </select>
+                </div>
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-gray-200">
                         <thead class="bg-gray-50">
@@ -48,35 +56,58 @@
 
     <script src="/js/app.js"></script>
     <script>
+        let allDoses = [];
+
         document.addEventListener('DOMContentLoaded', async () => {
             const user = await requireAuth();
             renderNavbar(user.name);
             loadReportData();
         });
 
+        function renderTable() {
+            const sortBy = document.getElementById('sortSelect').value;
+            let sortedDoses = [...allDoses];
+
+            if (sortBy === 'date_desc') {
+                sortedDoses.sort((a, b) => new Date(b.scheduled_time) - new Date(a.scheduled_time));
+            } else if (sortBy === 'date_asc') {
+                sortedDoses.sort((a, b) => new Date(a.scheduled_time) - new Date(b.scheduled_time));
+            } else if (sortBy === 'med_asc') {
+                sortedDoses.sort((a, b) => a.medication_name.localeCompare(b.medication_name));
+            } else if (sortBy === 'status') {
+                sortedDoses.sort((a, b) => a.status.localeCompare(b.status));
+            }
+
+            let tableHtml = '';
+            sortedDoses.forEach(dose => {
+                const statusClass = dose.status === 'taken' ? 'text-green-600' : (dose.status === 'missed' ? 'text-red-600' : 'text-yellow-600');
+                tableHtml += `
+                    <tr>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${new Date(dose.scheduled_time).toLocaleString()}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${dose.medication_name} (${dose.dosage})</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm ${statusClass} font-semibold capitalize">${dose.status}</td>
+                    </tr>
+                `;
+            });
+            document.getElementById('historyTableBody').innerHTML = tableHtml;
+        }
+
         async function loadReportData() {
+            toggleLoading(true);
             const res = await apiCall('/api/doses');
+            toggleLoading(false);
             if(res.doses) {
+                allDoses = res.doses;
+                renderTable();
+
                 // Prepare Chart Data
                 let taken = 0, missed = 0, pending = 0;
-                let tableHtml = '';
 
                 res.doses.forEach(dose => {
                     if(dose.status === 'taken') taken++;
                     else if(dose.status === 'missed') missed++;
                     else pending++;
-
-                    const statusClass = dose.status === 'taken' ? 'text-green-600' : (dose.status === 'missed' ? 'text-red-600' : 'text-yellow-600');
-                    tableHtml += `
-                        <tr>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${new Date(dose.scheduled_time).toLocaleString()}</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${dose.medication_name} (${dose.dosage})</td>
-                            <td class="px-6 py-4 whitespace-nowrap text-sm ${statusClass} font-semibold capitalize">${dose.status}</td>
-                        </tr>
-                    `;
                 });
-
-                document.getElementById('historyTableBody').innerHTML = tableHtml;
 
                 const ctx = document.getElementById('adherenceChart').getContext('2d');
                 new Chart(ctx, {
